@@ -1,0 +1,208 @@
+function BXT_Stocastico_signal2(nomeT,day1,day2,ps,pl,p,T)
+%BXT_STOCASTICO_SIGNAL2 Prezzi, Stocastico lento e B-Xtrender (componenti in pannelli separati).
+%   BXT_Stocastico_signal2(nomeT, day1, day2, ps, pl, p, T)
+%     nomeT  tabella dei prezzi letta da un CSV di Yahoo Finance (Date, Open, High, Low, Close)
+%     day1   primo giorno del periodo da disegnare (datetime)
+%     day2   ultimo giorno del periodo da disegnare (datetime)
+%     ps     periodo della EMA corta (predefinito 5)
+%     pl     periodo della EMA lunga (predefinito 20)
+%     p      periodo dell'RSI del B-Xtrender (predefinito 15)
+%     T      nome del titolo, usato nei titoli dei grafici
+%   Stocastico 14/3/3; segnali sotto 20 e sopra 80.
+%   Tesi: capitolo 5.
+
+% controlli iniziali
+if not(day1<day2)
+    error("la data day1 non precede la data day2");
+end
+
+% si estraggono i dati necessari al calcolo del BXT
+D=nomeT.Date;
+C=nomeT.Close;
+L=nomeT.Low;
+H=nomeT.High;
+
+% si cercano le righe corrispondenti al periodo [day1,day2]
+righeT=find(D>=day1 & D<=day2);
+% un segnale nel giorno i richiede anche il giorno i-1: si esclude la prima riga dei dati
+righeT=righeT(righeT>1);
+if isempty(righeT)
+    error("nomeT non ha dati per il periodo [d1,d2]");
+end
+
+% si settano per default i dati dello Stocastico e si procede al suo calcolo
+pf=14;
+pd=3;
+[Kline,Dline]=Stocastic(C,H,L,pf,3,pd);
+
+% si calcola il B-Xtrender di BrevePeriodo e di LungoPeriodo
+bxtrenderBP=BXtrenderBP(C,ps,pl,p);
+bxtrenderLP=BXtrenderLP(C,pl,p);
+
+% colore di default delle barre (indicatore nullo o non ancora definito)
+opt="r";
+
+% si disegna la figura che illustra il confronto
+figure(Name="Confronto tra BXT e Stocastico");
+%
+% Rappresentazione Line Chart e dei segnali
+subplot(4,1,1);
+hold on;
+plot(D(righeT),C(righeT),'b');
+for i=righeT(1):righeT(end)
+    if (Dline(i-1)>Kline(i-1) && Dline(i)<Kline(i)) && (Kline(i)<20 && Dline(i)<20)
+        xline(D(i),"--g","S. di acquisto Stocastico",LabelVerticalAlignment="bottom");
+        plot (D(i),C(i),"o",'MarkerEdgeColor','g','MarkerFaceColor','g');
+    elseif (Dline(i-1)<Kline(i-1) && Dline(i)>Kline(i)) && (Kline(i)>80 && Dline(i)>80)
+        xline(D(i),"--r","S. di vendita Stocastico",LabelVerticalAlignment="top");
+        plot (D(i),C(i),"o",'MarkerEdgeColor','r','MarkerFaceColor','r');
+    end
+end
+hold off;
+grid on;
+grid minor;
+MyAxisPadded;
+title("Grafico delle chiusure giornaliere del titolo "+T);
+legend("Prezzi di Chiusura",Location="best");
+xlabel("Giornate");
+ylabel("Prezzi di chiusura");
+%
+% Rappresentazione dello Stocastico e dei segnali
+subplot (4,1,2)
+hold on
+%
+plot(D(righeT),Kline(righeT),"b");
+plot(D(righeT),Dline(righeT),"m");
+for i=righeT(1):righeT(end)
+    if (Dline(i-1)>Kline(i-1) && Dline(i)<Kline(i)) && (Kline(i)<20 && Dline(i)<20)
+        plot (D(i),Dline(i),"o",'MarkerEdgeColor','g','MarkerFaceColor','g');
+        xline(D(i),"--g","S. di acquisto Stocastico",LabelVerticalAlignment="bottom");
+    elseif (Dline(i-1)<Kline(i-1) && Dline(i)>Kline(i)) && (Kline(i)>80 && Dline(i)>80)
+        plot (D(i),Dline(i),"o",'MarkerEdgeColor','r','MarkerFaceColor','r');
+        xline(D(i),"--r","S. di vendita Stocastico",LabelVerticalAlignment="top");
+    end
+end
+yline(20,"--k","ipervenduto",LabelVerticalAlignment="bottom",LabelHorizontalAlignment="right");
+yline(80,"--k","ipercomprato",LabelVerticalAlignment="top",LabelHorizontalAlignment="right");
+hold off;
+%
+grid on;
+grid minor;
+MyAxisPadded;
+title("Oscillatore Stocastico del titolo "+T);
+legend("Kline","Dline",Location="best");
+xlabel("Giornate");
+ylabel("Stocastico");
+%
+%Rappresentazione del BXT e dei segnali
+subplot(4,1,3);
+hold on;
+for i=righeT(1):righeT(end)
+    if bxtrenderBP(i)>0
+        opt="g";
+    elseif bxtrenderBP(i)<0
+        opt="r";
+    end
+    bar(D(i),bxtrenderBP(i),opt);
+end
+hold off;
+grid on;
+grid minor;
+MyAxisPadded;
+title("B-Xtrender del titolo "+T);
+ylabel("Short-Term Trend");
+%
+% Grafico del Long-Term Indicator
+subplot(4,1,4);
+hold on;
+for i=righeT(1):righeT(end)
+    if bxtrenderLP(i)>0
+        opt="g";
+    elseif bxtrenderLP(i)<0
+        opt="r";
+    end
+    bar(D(i),bxtrenderLP(i),opt);
+end
+hold off;
+grid on;
+grid minor;
+MyAxisPadded;
+xlabel("Giornate");
+ylabel("Long-Term Trend");
+
+%subfunctions
+
+    function M=Sma(v,p)
+        n=length(v);
+        M=NaN(n,1);
+        for k=p:n
+            vals=v((k-p+1):k);
+            M(k)=mean(vals,"omitnan");
+        end
+    end
+
+    function M=EmaG(v,p,alpha)
+        n=length(v);
+        M=NaN(n,1);
+        for k=p:n
+            if k==1 || isnan(M(k-1))
+                vals=v((k-p+1):k);
+                M(k)=mean(vals,"omitnan");
+            elseif isnan(v(k))
+                M(k)=M(k-1);
+            else
+                M(k)=(1-alpha)*M(k-1)+alpha*v(k);
+            end
+        end
+    end
+
+    function M=EmaW(v,p)
+        alpha=1/p;
+        M=EmaG(v,p,alpha);
+    end
+
+    function M=Ema(v,p)
+        alpha=2/(p+1);
+        M=EmaG(v,p,alpha);
+    end
+
+    function [HP,LP]=Lhl(H,L,p)
+        n=length(H);
+        HP=NaN(n,1);
+        LP=NaN(n,1);
+        for k=p:n
+            HP(k)=max(H((k-p+1):k));
+            LP(k)=min(L((k-p+1):k));
+        end
+    end
+
+    function bxtrenderBP=BXtrenderBP(C,ps,pl,p)
+        bxtrenderBP=(Rsi((Ema(C,ps)-Ema(C,pl)),p))-50;
+    end
+
+    function bxtrenderLP=BXtrenderLP(C,pl,p)
+        bxtrenderLP=Rsi(Ema(C,pl),p)-50;
+    end
+
+    function rsi=Rsi(v,p)
+        n=length(v);
+        Rialzi=NaN(n,1);
+        Ribassi=NaN(n,1);
+        for k=2:n
+            varass=v(k)-v(k-1);
+            Rialzi(k)=max(0,varass);
+            Ribassi(k)=max(0,-varass);
+        end
+        mediarialzi=EmaW(Rialzi,p);
+        mediaribassi=EmaW(Ribassi,p);
+        rsi=100*mediarialzi./(mediarialzi+mediaribassi);
+    end
+
+    function [Kline,Dline]=Stocastic(C,H,L,pf,ps,pd)
+        [HP,LP]=Lhl(H,L,pf);
+        Kfast=100*(C-LP)./(HP-LP);
+        Kline=Sma(Kfast,ps);
+        Dline=Sma(Kline,pd);
+    end
+
+end
